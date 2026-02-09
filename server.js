@@ -6,6 +6,7 @@ const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fet
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 
 const db = require('./db');
 const auth = require('./auth');
@@ -630,8 +631,51 @@ app.post('/api/models/download', async (req, res) => {
 
 // Download HuggingFace model (separate endpoint with different logic)
 
-app.listen(PORT, '127.0.0.1', () => {
-    console.log(`Rowan Node API running on http://127.0.0.1:${PORT}`);
-    console.log(`Public URL configured as: ${process.env.PUBLIC_URL}`);
+// Start Ollama before listening (Windows only)
+const startOllama = () => {
+    // Only run on Windows
+    if (process.platform !== 'win32') {
+        console.log('ℹ️  Ollama auto-start is Windows-only. Skipping.');
+        return Promise.resolve();
+    }
+
+    const ollamaPath = path.join(
+        process.env.APPDATA || process.env.USERPROFILE,
+        'Local',
+        'Programs',
+        'Ollama',
+        'lib',
+        'ollama',
+        'app.exe'
+    );
+
+    if (!fs.existsSync(ollamaPath)) {
+        console.warn(`⚠️  Ollama not found at ${ollamaPath}. Skipping Ollama startup.`);
+        return Promise.resolve();
+    }
+
+    try {
+        console.log('🚀 Starting Ollama...');
+        const ollamaProcess = spawn(ollamaPath, [], {
+            detached: true,
+            stdio: 'ignore'
+        });
+        ollamaProcess.unref();
+        console.log('✓ Ollama process started');
+        
+        // Give Ollama time to initialize
+        return new Promise(resolve => setTimeout(resolve, 2000));
+    } catch (err) {
+        console.error('Failed to start Ollama:', err.message);
+        return Promise.resolve();
+    }
+};
+
+// Start server
+startOllama().then(() => {
+    app.listen(PORT, '127.0.0.1', () => {
+        console.log(`Rowan Node API running on http://127.0.0.1:${PORT}`);
+        console.log(`Public URL configured as: ${process.env.PUBLIC_URL}`);
+    });
 });
 
